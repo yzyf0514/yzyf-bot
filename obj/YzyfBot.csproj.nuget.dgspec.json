@@ -1,0 +1,75 @@
+{
+  "format": 1,
+  "restore": {
+    "G:\\mc\\ZCode\\work\\yzyf-bot\\src\\YzyfBot\\YzyfBot.csproj": {}
+  },
+  "projects": {
+    "G:\\mc\\ZCode\\work\\yzyf-bot\\src\\YzyfBot\\YzyfBot.csproj": {
+      "version": "1.0.0",
+      "restore": {
+        "projectUniqueName": "G:\\mc\\ZCode\\work\\yzyf-bot\\src\\YzyfBot\\YzyfBot.csproj",
+        "projectName": "YzyfBot",
+        "projectPath": "G:\\mc\\ZCode\\work\\yzyf-bot\\src\\YzyfBot\\YzyfBot.csproj",
+        "packagesPath": "C:\\Users\\yang\\.nuget\\packages\\",
+        "outputPath": "G:\\mc\\ZCode\\work\\yzyf-bot\\src\\YzyfBot\\obj\\",
+        "projectStyle": "PackageReference",
+        "configFilePaths": [
+          "C:\\Users\\yang\\AppData\\Roaming\\NuGet\\NuGet.Config"
+        ],
+        "originalTargetFrameworks": [
+          "net48"
+        ],
+        "sources": {
+          "https://api.nuget.org/v3/index.json": {}
+        },
+        "frameworks": {
+          "net48": {
+            "targetAlias": "net48",
+            "projectReferences": {}
+          }
+        },
+        "warningProperties": {
+          "warnAsError": [
+            "NU1605"
+          ]
+        },
+        "restoreAuditProperties": {
+          "enableAudit": "true",
+          "auditLevel": "low",
+          "auditMode": "direct"
+        }
+      },
+      "frameworks": {
+        "net48": {
+          "targetAlias": "net48",
+          "dependencies": {
+            "Microsoft.Data.Sqlite": {
+              "target": "Package",
+              "version": "[8.0.5, )"
+            },
+            "Microsoft.NETFramework.ReferenceAssemblies": {
+              "suppressParent": "All",
+              "target": "Package",
+              "version": "[1.0.3, )",
+              "autoReferenced": true
+            },
+            "System.Net.Http": {
+              "target": "Package",
+              "version": "[4.3.4, )"
+            },
+            "System.Text.Json": {
+              "target": "Package",
+              "version": "[8.0.5, )"
+            }
+          },
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\8.0.426\\RuntimeIdentifierGraph.json"
+        }
+      },
+      "runtimes": {
+        "win7-x86": {
+          "#import": []
+        }
+      }
+    }
+  }
+}
