@@ -1,273 +1,239 @@
-YZYF Bot
-An always-on AI agent platform. Deploy a single executable on a Windows machine, and your AI assistant runs 24/7 — reading files, executing commands, browsing the web, remembering your preferences, and connecting to external channels.
+An always-on AI agent that lives on your Windows machine. One executable, no cloud, no accounts — talk to it in plain language and it acts: reads files, runs commands, clicks buttons, remembers you.
 
-常驻AI智能体平台。一台Windows设备上部署一个exe，AI助手即可持续运行——读写文件、执行命令、浏览网页、记住你的偏好、连接外部渠道。
+常驻AI智能体：一个exe跑在Windows上。不用云端、不用账号——用自然语言跟它说话，它就去干活：读文件、执行命令、点按钮、记住你。
 
 .NET
  Windows
- [Build
-]License
-[blocked]
+Status
+[blocked]License
 
-English / 简体中文
-EN — scroll down for 中文
-
+EN / 中文
 English
-What Is YZYF Bot?
-YZYF Bot is a lightweight, always-on AI agent that runs as a single Windows executable. Think of it as a personal co-worker living on your machine: you talk to it in plain language, and it acts — whether that means listing files, running scripts, browsing websites, reading your email, or remembering how you like your workspace set up.
+Why YZYF Bot?
+Cloud agent platforms (OpenAI Dots, Grok Bot, OpenBot) rent you a VM in someone else's datacenter. YZYF Bot is the self-hosted alternative: it runs as a single process on a machine you own — an old Win7 laptop in the corner of your room works fine.
 
-Inspired by platforms like OpenBot and Grok Bot, YZYF Bot strips away the cloud infrastructure and ships everything as one process: a server that never stops, plus a chat interface that never talks back.
-
+Cloud platforms	YZYF Bot
+Deployment	SaaS subscription	One .exe
+Hardware	Their datacenter	Your machine
+Data residency	US-only regions	Stays on your disk
+Cost	$30–500/mo	Free
+Internet	Required	Optional
+OS	macOS/Linux根据厂商	Windows 7+
 Quick Start
-Requirements: Windows 7 or later, .NET Framework 4.8 (installed automatically with Win10/11; downloadable for Win7).
 
-
-# 1. Unzip
-YzyfBot-Single-v1.0.0.zip
-
-# 2. Run
+# 1. Unzip and run
 YzyfBot.exe
-That's it. On first launch you'll pick your language (English or 中文), then you're in Chat.
 
-Core Features
-Feature	Description
-Natural Language Agent	Type "list files in C:\Users" and the bot understands and executes. No scripting required.
-Dual AI Providers	Cloud API (OpenAI-compatible) or Local Ollama. Configure once, save forever.
-Embedded TCP Server	Runs on port 9527. Other devices connect to this machine over LAN.
-Embedded HTTP Server	Runs on port 8080. Receives webhooks from Slack, Discord, Telegram.
-Persistent Memory	User preferences saved to %AppData%\YzyfBot\ — survives restarts.
-Conversation History	Last 10 messages sent to AI model for context-aware responses.
-Multi-Channel	Configure Slack/Discord/Telegram webhooks to route messages through the bot.
-Windows 7 Compatible	Pure .NET Framework 4.8. No runtime downloads, no admin rights needed.
-Dark Theme UI	Inspired by OpenBot's design language — clean, modern, readable.
-How It Works
+# 2. First launch: pick language (English / 中文)
+# 3. Click Settings (top-right) to configure your AI provider
+# 4. Start chatting
+That's the whole install. No installer, no admin rights, no runtime downloads. .NET Framework 4.8 ships with Windows 10/11; for Win7 grab it here.
 
-┌─────────────────────────────────────────────────┐
-│              YZYF Bot (one exe)                  │
-│                                                   │
-│  ┌─────────────┐   ┌─────────────┐               │
-│  │   Chat UI  │   │  TCP :9527  │ ← clients    │
-│  │  (WPF)     │   │  HTTP :8080 │ ← webhooks   │
-│  └─────┬─────┘   └──────┬──────┘               │
-│        │                │                       │
-│        └───────┬────────┘                       │
-│                ▼                               │
-│   ┌──────────────────────┐                     │
-│   │   AI Agent Core     │                     │
-│   │  ┌────────────────┐  │                     │
-│   │  │ Understanding  │  │ → OpenAI / Ollama │
-│   │  │ (NL → action) │  │                     │
-│   │  └────────────────┘  │                     │
-│   │  ┌────────────────┐  │                     │
-│   │  │ Execution      │  │ → files / cmd / web│
-│   │  └────────────────┘  │                     │
-│   │  ┌────────────────┐  │                     │
-│   │  │ Memory         │  │ → config.json       │
-│   │  └────────────────┘  │                     │
-│   └──────────────────────┘                     │
-└─────────────────────────────────────────────────┘
-AI Provider Setup
-Click Settings in the top-right corner
-Select provider: OpenAI / Cloud or Local Ollama
-Enter your API Key (cloud) or leave blank (Ollama)
-Adjust model name and endpoint if needed
-Click Save — configuration is written to disk immediately
-Once configured, the bot understands complex natural language requests:
+Security Model
+YZYF Bot assumes a hostile LAN, so the attack surface is closed before first use:
+
+Layer	Mechanism
+TCP :9527	Session must open with {"type":"auth","token":"<random 32-byte base64>"} — token generated at boot, never persisted
+HTTP :8080	Every request requires Authorization: Bearer <token>; missing/invalid → 401
+Command execution	Destructive operations (del, format, shutdown, reg delete, … 20+ patterns) block on an approval card — 30s timeout auto-rejects
+Path arguments	..\, UNC (\\), and traversal attempts rejected before DirectoryInfo canonicalization
+Nothing in the LAN can reach the shell without the token. The token lives in process memory only.
+
+The Agent Heart: Decision Loop
+YZYF Bot's AI doesn't chat — it acts. When configured with a provider (OpenAI-compatible cloud or local Ollama), each user message runs through AgentLoop.RunAsync:
 
 
-You:  What files are in D:\Projects and how big are they?
-Bot: Found 15 files in D:\Projects:
-     config.json (240 B), index.html (4.2 KB), ...
-You:  Remember I prefer dark mode and clean code style.
-Bot: Remembered: dark mode, clean code style.
-Agent Capabilities (no AI needed)
-Without an AI provider configured, YZYF Bot still acts on simple keywords:
+user message
+   │
+   ▼
+┌─────────────────────────────────────────────┐
+│ 1. Send messages + tool schemas to model     │
+│ 2. Model replies: text OR tool_calls JSON    │
+│    ├─ text → return to user (done)          │
+│    └─ tool_call → execute → append result    │
+│       → back to step 1 (max 10 iterations)  │
+└─────────────────────────────────────────────┘
+Ten tools are exposed via JSON schema:
 
-What You Say	What It Does
-list files in C:\Users	Lists directory contents
-run dir C:\	Executes a CMD command
-system info	Shows OS, CPU, memory
-remember I like dark mode	Saves preference to memory.json
-With an AI provider, it understands far more — paraphrase, context, multi-step tasks.
+Tool	What it does
+list_files	List directories and files
+run_command	Execute cmd / powershell / python (approval-gated)
+read_file	Read a text file
+write_file	Write a text file
+system_info	OS, CPU, memory, uptime
+list_processes	Running processes
+take_screenshot	BitBlt + PrintWindow fallback → PNG
+click_at	SendInput left-click at coordinates
+type_text	SendInput keyboard typing
+click_button	UI Automation: find control by name, invoke
+Without an AI provider configured, a keyword fallback agent still handles simple requests (list files in C:\, run dir, system info, remember …).
 
-Project Structure
+Computer-Use Layer
+Screenshot: Win32 BitBlt from the desktop DC; on failure falls back to PrintWindow(PW_RENDERFULLCONTENT). Saved as PNG in %TEMP%.
+Input: SendInput wrapper for mouse and keyboard.
+GUI priority: System.Windows.Automation walks the control tree and clicks controls by name — no blind coordinate clicking unless the model has no better option.
+Memory & Persistence
+Two legacy stores (memory.json + SQLite) are merged into one:
 
-YzyfBot/
-├── YzyfBot.csproj          # Single-project build (net48)
-├── App.xaml(.cs)           # Theme + global static references
-├── MainWindow.xaml(.cs)    # Chat UI + Agent logic
-├── Core/
-│   ├── TcpServer.cs        # Embedded TCP server (:9527)
-│   ├── HttpServer.cs       # Embedded HTTP server (:8080)
-│   ├── Protocol.cs         # JSON message format
-│   ├── CommandExecutor.cs  # Runs cmd/powershell/python
-│   ├── FileManager.cs      # Read/write/delete files
-│   ├── SystemManager.cs    # OS info, processes, services
-│   ├── TaskScheduler.cs    # Scheduled background tasks
-│   ├── RequestDispatcher.cs# Routes requests to modules
-│   └── Agent/
-│       ├── MemoryStore.cs      # SQLite (graceful fallback)
-│       ├── AiGateway.cs        # OpenAI + Ollama
-│       ├── ProactiveEngine.cs  # Resource monitoring
-│       ├── HttpServer.cs       # Webhook receiver
-│       ├── Bots/               # Multi-agent team
-│       ├── Browser/            # Web scraping
-│       ├── Plugins/            # Email/Calendar/GitHub
-│       ├── Workflow/           # Reusable task templates
-│       └── Approval/           # Sensitive-operation gate
-└── bin/Release/net48/       # Output: YzyfBot.exe + DLLs
-Configuration Files
+Component	Role
+UnifiedMemory	Reads preferences from JSON first, falls back to SQLite, writes back to JSON. Notes get timestamps.
+TaskRunner	Long-running tasks persisted to %AppData%\YzyfBot\tasks.json. On failure, automatically retries up to MaxRetries (default 3) instead of just reporting an error.
+config.json	AI provider, API key, model, endpoint, language — written on every Settings save, survives restarts.
 File	Location	Contents
-config.json	%AppData%\YzyfBot\	AI provider, API key, model, language
-memory.json	%AppData%\YzyfBot\	User preferences
-yzyfbot.db	memory/ (exe dir)	Task history, conversations, events
-Delete config.json to re-run first-run language selection.
+config.json	%APPDATA%\YzyfBot\	AI provider + key, language
+memory.json	%APPDATA%\YzyfBot\	Preferences, notes
+tasks.json	%APPDATA%\YzyfBot\	Persistent tasks with retry state
+yzyfbot.db	exe directory	SQLite: conversations, events (graceful fallback if native lib fails)
+Project Layout
 
+src/YzyfBot/
+├── App.xaml(.cs)                  # theme + global module refs
+├── MainWindow.xaml(.cs)           # Chat UI, Agent entry, settings panel
+├── YzyfBot.csproj                 # net48, single-project build
+└── Core/
+    ├── TcpServer.cs               # :9527, token-authenticated sessions
+    ├── Agent/
+    │   ├── HttpServer.cs          # :8080, Bearer-token routes + webhooks
+    │   ├── AgentLoop.cs           # decision loop, 10-tool schema
+    │   ├── AiGateway.cs           # OpenAI-compatible cloud + Ollama
+    │   ├── ScreenshotModule.cs    # BitBlt / PrintWindow
+    │   ├── InputModule.cs         # SendInput + UI Automation
+    │   ├── UnifiedMemory.cs       # JSON+SQLite merge
+    │   ├── TaskRunner.cs          # persistent tasks, auto-retry
+    │   ├── MemoryStore.cs         # SQLite with null-safe fallback
+    │   ├── ProactiveEngine.cs     # resource watch (CPU/mem/dirs)
+    │   ├── Bots/  Browser/  Plugins/  Workflow/  Approval/
+    ├── CommandExecutor.cs         # cmd/powershell/python runner
+    ├── FileManager.cs             # browse/upload/download/delete
+    ├── SystemManager.cs           # info/processes/services
+    ├── TaskScheduler.cs           # cron-style scheduler
+    └── RequestDispatcher.cs       # request routing
 Building From Source
 
-git clone <repo>
-cd yzyf-bot/src/YzyfBot
+git clone <repo-url> && cd src/YzyfBot
 dotnet build -c Release
-# Output: bin/Release/net48/YzyfBot.exe
-Requirements: .NET SDK 8.0+, Windows SDK.
+# → bin/Release/net48/YzyfBot.exe
+Requirements: .NET SDK 8.0+, Windows SDK. Output targets net48 for Win7 compatibility.
 
-Limitations & Roadmap
-No mobile client yet (WPF desktop only)
-Browser automation uses system WebBrowser (IE engine)
-Single-user scope (no multi-user auth)
-Next: CefSharp Chromium integration, mobile companion, plugin marketplace
-License
-MIT — see LICENSE [blocked].
-
+Roadmap
+ CefSharp Chromium (replace IE-engine WebBrowser)
+ Mobile companion app
+ Plugin marketplace + SDK
+ Multi-user auth
+ Voice input/output
 简体中文
-YZYF Bot 是什么？
-YZYF Bot 是一个轻量级的常驻AI智能体，以单个Windows可执行文件运行。它相当于住在你机器上的私人同事：你用自然语言跟它交流，它就行动——无论是列出文件、运行脚本、浏览网页、读取邮件，还是记住你的工作区偏好。
+为什么用 YZYF Bot？
+云端智能体平台（OpenAI Dots、Grok Bot、OpenBot）租给你的是别人机房里的虚拟机。YZYF Bot 是自托管替代方案：以单进程跑在你自己的机器上——角落里那台旧Win7笔记本就行。
 
-受OpenBot和Grok Bot等平台启发，YZYF Bot去掉了云基础设施，把所有功能打包进一个进程：一个永不停机的服务器，加一个永不还嘴的聊天界面。
-
+云端平台	YZYF Bot
+部署	SaaS订阅	一个exe
+硬件	对方机房	你的机器
+数据	只在美国区域	留在你的硬盘
+费用	$30–500/月	免费
+网络	必须	可选
+系统	看厂商	Windows 7+
 快速开始
-要求： Windows 7及以上，.NET Framework 4.8（Win10/11自带，Win7可下载）
 
-
-# 1. 解压
-YzyfBot-Single-v1.0.0.zip
-
-# 2. 运行
+# 1. 解压运行
 YzyfBot.exe
-搞定。首次启动会让你选语言（English 或 中文），然后进入Chat界面。
 
-核心功能
-功能	说明
-自然语言Agent	输入"列出C:\Users下的文件"，Bot理解并执行，无需脚本
-双AI提供商	云端API（OpenAI兼容）或本地Ollama，配置一次永久保存
-内嵌TCP服务器	端口9527，其他设备通过局域网连接本机
-内嵌HTTP服务器	端口8080，接收Slack/Discord/Telegram webhook
-永久记忆	用户偏好保存在%AppData%\YzyfBot\，重启不丢
-对话历史	最近10条消息发送给AI模型，实现上下文感知
-多渠道接入	配置Slack/Discord/Telegram webhook，消息经Bot路由
-Win7兼容	纯.NET Framework 4.8，无需额外运行时，无需管理员权限
-深色主题	参考OpenBot设计语言——干净、现代、易读
-工作原理
+# 2. 首次启动：选语言（English / 中文）
+# 3. 右上角 Settings 配置AI提供商
+# 4. 开始对话
+整个安装就这些。没有安装程序、不要管理员权限、不下载运行时。.NET Framework 4.8 Win10/11自带；Win7请点此。
 
-┌─────────────────────────────────────────────────┐
-│              YZYF Bot（一个exe）                   │
-│                                                   │
-│  ┌─────────────┐   ┌─────────────┐               │
-│  │   Chat UI  │   │  TCP :9527  │ ← 客户端       │
-│  │  (WPF)     │   │  HTTP :8080 │ ← webhook     │
-│  └─────┬─────┘   └──────┬──────┘               │
-│        │                │                       │
-│        └───────┬────────┘                       │
-│                ▼                               │
-│   ┌──────────────────────┐                     │
-│   │   AI Agent 核心      │                     │
-│   │  ┌────────────────┐  │                     │
-│   │  │ 理解层         │  │ → OpenAI / Ollama  │
-│   │  │ (自然语言→行动)│  │                     │
-│   │  └────────────────┘  │                     │
-│   │  ┌────────────────┐  │                     │
-│   │  │ 执行层         │  │ → 文件/命令/网页    │
-│   │  └────────────────┘  │                     │
-│   │  ┌────────────────┐  │                     │
-│   │  │ 记忆层         │  │ → config.json      │
-│   │  └────────────────┘  │                     │
-│   └──────────────────────┘                     │
-└─────────────────────────────────────────────────┘
-AI提供商配置
-点击右上角 Settings
-选择提供商：OpenAI / Cloud 或 Local Ollama
-输入API Key（云端）或留空（Ollama）
-按需调整模型名和端点
-点击 Save —— 配置立即写入磁盘
-配置完成后，Bot能理解复杂的自然语言请求：
+安全模型
+YZYF Bot 假定局域网不可信，所有攻击面在首次使用前封死：
+
+层	机制
+TCP :9527	连接必须先发送{"type":"auth","token":"<32字节随机base64>"}——token启动时生成、不落盘
+HTTP :8080	每个请求需要Authorization: Bearer <token>；缺失/错误 → 401
+命令执行	破坏性操作（del、format、shutdown、reg delete等20+模式）挂起审批卡片——30秒超时自动拒绝
+路径参数	..\、UNC（\\）、穿越尝试在DirectoryInfo规范化前一律拒绝
+局域网内拿不到token就摸不到shell。token只存在进程内存里。
+
+Agent心脏：决策循环
+YZYF Bot的AI不是陪聊——是行动。配置好提供商（OpenAI兼容云端或本地Ollama）后，每条用户消息走AgentLoop.RunAsync：
 
 
-你：D:\Projects里有哪些文件？多大？
-Bot：D:\Projects里找到15个文件：
-     config.json (240 B), index.html (4.2 KB), ...
-你：记住我喜欢深色模式和简洁的代码风格。
-Bot：已记住：深色模式、简洁代码风格。
-Agent能力（无需AI配置）
-未配置AI提供商时，YZYF Bot仍可通过关键词执行：
+用户消息
+   │
+   ▼
+┌─────────────────────────────────────────────┐
+│ 1. 消息 + 工具schema发给模型                  │
+│ 2. 模型回复：文本 或 tool_calls JSON         │
+│    ├─ 文本 → 返回给用户（完成）             │
+│    └─ tool_call → 执行 → 追加结果           │
+│       → 回到第1步（最多10轮）                │
+└─────────────────────────────────────────────┘
+通过JSON schema暴露10个工具：
 
-你说	它做
-list files in C:\Users	列出目录内容
-run dir C:\	执行CMD命令
-system info	显示系统信息
-remember I like dark mode	保存偏好到memory.json
-配置AI提供商后，可理解更多——转述、上下文、多步任务。
+工具	作用
+list_files	列目录和文件
+run_command	执行cmd/powershell/python（需审批）
+read_file	读文本文件
+write_file	写文本文件
+system_info	系统/CPU/内存/运行时间
+list_processes	进程列表
+take_screenshot	BitBlt + PrintWindow回退 → PNG
+click_at	SendInput按坐标左键点击
+type_text	SendInput键盘输入
+click_button	UI Automation按名字找控件并点击
+未配置AI时，关键词回退Agent仍可处理简单指令（list files in C:\、run dir、system info、remember…）。
 
+Computer-Use层
+截图：Win32 BitBlt从桌面DC取，失败回退PrintWindow(PW_RENDERFULLCONTENT)，存PNG到%TEMP%
+输入：SendInput封装鼠标键盘
+GUI优先：System.Windows.Automation遍历控件树按名字点击——模型没有更好选择时才退回坐标点击
+记忆与持久化
+两套旧存储（memory.json + SQLite）合并为一：
+
+组件	角色
+UnifiedMemory	偏好先读JSON，miss回退SQLite，再回写JSON；笔记带时间戳
+TaskRunner	长任务存%AppData%\YzyfBot\tasks.json，失败自动重试（默认最多3次）而不是只报错误
+config.json	AI提供商、Key、模型、语言——每次保存设置即写入，重启不丢
+文件	位置	内容
+config.json	%APPDATA%\YzyfBot\	AI提供商+Key、语言
+memory.json	%APPDATA%\YzyfBot\	偏好、笔记
+tasks.json	%APPDATA%\YzyfBot\	持久任务+重试状态
+yzyfbot.db	exe同目录	SQLite：对话、事件（原生库加载失败时优雅降级）
 项目结构
 
-YzyfBot/
-├── YzyfBot.csproj          # 单项目构建（net48）
-├── App.xaml(.cs)           # 主题 + 全局静态引用
-├── MainWindow.xaml(.cs)    # Chat UI + Agent逻辑
-├── Core/
-│   ├── TcpServer.cs        # 内嵌TCP服务器（:9527）
-│   ├── HttpServer.cs       # 内嵌HTTP服务器（:8080）
-│   ├── Protocol.cs         # JSON消息格式
-│   ├── CommandExecutor.cs  # 运行cmd/powershell/python
-│   ├── FileManager.cs      # 读写删除文件
-│   ├── SystemManager.cs    # 系统信息、进程、服务
-│   ├── TaskScheduler.cs    # 定时后台任务
-│   ├── RequestDispatcher.cs# 请求路由分发
-│   └── Agent/
-│       ├── MemoryStore.cs      # SQLite（优雅降级）
-│       ├── AiGateway.cs        # OpenAI + Ollama
-│       ├── ProactiveEngine.cs  # 资源监控
-│       ├── HttpServer.cs       # Webhook接收
-│       ├── Bots/               # 多Agent团队
-│       ├── Browser/            # 网页抓取
-│       ├── Plugins/            # 邮件/日历/GitHub
-│       ├── Workflow/           # 可复用任务模板
-│       └── Approval/           # 敏感操作审批
-└── bin/Release/net48/       # 输出：YzyfBot.exe + DLLs
-配置文件
-文件	位置	内容
-config.json	%AppData%\YzyfBot\	AI提供商、API Key、模型、语言
-memory.json	%AppData%\YzyfBot\	用户偏好
-yzyfbot.db	memory/（exe同目录）	任务历史、对话、事件
-删除config.json可重新触发首次语言选择。
-
+src/YzyfBot/
+├── App.xaml(.cs)                  # 主题 + 全局模块引用
+├── MainWindow.xaml(.cs)           # Chat界面、Agent入口、设置面板
+├── YzyfBot.csproj                 # net48 单项目构建
+└── Core/
+    ├── TcpServer.cs               # :9527 token认证会话
+    ├── Agent/
+    │   ├── HttpServer.cs          # :8080 Bearer路由 + webhook
+    │   ├── AgentLoop.cs           # 决策循环、10工具schema
+    │   ├── AiGateway.cs           # 云端OpenAI兼容 + Ollama
+    │   ├── ScreenshotModule.cs    # BitBlt / PrintWindow
+    │   ├── InputModule.cs         # SendInput + UI Automation
+    │   ├── UnifiedMemory.cs       # JSON+SQLite合并
+    │   ├── TaskRunner.cs          # 持久任务、自动重试
+    │   ├── MemoryStore.cs         # SQLite null安全降级
+    │   ├── ProactiveEngine.cs     # 资源监控（CPU/内存/目录）
+    │   ├── Bots/  Browser/  Plugins/  Workflow/  Approval/
+    ├── CommandExecutor.cs         # cmd/powershell/python
+    ├── FileManager.cs            # 浏览/上传/下载/删除
+    ├── SystemManager.cs          # 信息/进程/服务
+    ├── TaskScheduler.cs          # 定时任务调度
+    └── RequestDispatcher.cs       # 请求分发
 从源码构建
 
-git clone <repo>
-cd yzyf-bot/src/YzyfBot
+git clone <repo-url> && cd src/YzyfBot
 dotnet build -c Release
-# 输出：bin/Release/net48/YzyfBot.exe
-要求：.NET SDK 8.0+，Windows SDK。
+# → bin/Release/net48/YzyfBot.exe
+要求：.NET SDK 8.0+、Windows SDK。输出目标net48保证Win7兼容。
 
-局限与路线图
-暂无移动端客户端（仅WPF桌面）
-浏览器自动化使用系统WebBrowser（IE内核）
-单用户范围（无多用户认证）
-下一步：CefSharp Chromium集成、移动端伴侣、插件市场
-许可证
-MIT —— 见 LICENSE [blocked]。
+路线图
+ CefSharp Chromium（替代IE内核WebBrowser）
+ 移动伴侣应用
+ 插件市场 + SDK
+ 多用户认证
+ 语音输入输出
+Made with C# · .NET Framework 4.8 · WPF · Win32
 
-Made with C# · .NET Framework 4.8 · WPF
-
-用C#编写 · .NET Framework 4.8 · WPF
-
-12月13日
+C# · .NET Framework 4.8 · WPF · Win32 构建
