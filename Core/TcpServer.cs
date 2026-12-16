@@ -1,7 +1,9 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -15,6 +17,7 @@ namespace YzyfBot
         private CancellationTokenSource _cts;
         public bool IsRunning { get; private set; }
         public int Port { get; private set; }
+        public string AuthToken { get; private set; } = "";
         public int ClientCount { get { lock (_lock) return _clients.Count; } }
 
         public event Action<ClientSession> ClientConnected;
@@ -23,6 +26,7 @@ namespace YzyfBot
         public void Start(int port)
         {
             Port = port;
+            var buf = new byte[24]; new System.Security.Cryptography.RNGCryptoServiceProvider().GetBytes(buf); AuthToken = Convert.ToBase64String(buf);
             _cts = new CancellationTokenSource();
             IsRunning = true;
             _ = Task.Run(() => AcceptLoop(_cts.Token));
@@ -33,11 +37,7 @@ namespace YzyfBot
             IsRunning = false;
             _cts?.Cancel();
             _listener?.Stop();
-            lock (_lock)
-            {
-                foreach (var c in _clients) c.Dispose();
-                _clients.Clear();
-            }
+            lock (_lock) { foreach (var c in _clients) c.Dispose(); _clients.Clear(); }
         }
 
         private async Task AcceptLoop(CancellationToken ct)
@@ -68,17 +68,10 @@ namespace YzyfBot
         public void Broadcast(Notification notification)
         {
             var bytes = Protocol.Serialize(notification);
-            lock (_lock)
-            {
-                foreach (var c in _clients) c.SendRaw(bytes);
-            }
+            lock (_lock) { foreach (var c in _clients) c.SendRaw(bytes); }
         }
 
-        public void Dispose()
-        {
-            Stop();
-            _cts?.Dispose();
-        }
+        public void Dispose() { Stop(); _cts?.Dispose(); }
     }
 
     public class ClientSession : IDisposable
@@ -87,6 +80,7 @@ namespace YzyfBot
         private readonly TcpServer _server;
         private readonly byte[] _header = new byte[Protocol.HeaderSize];
         private NetworkStream _stream;
+        public bool Authenticated { get; private set; }
 
         public string ClientId { get; } = Guid.NewGuid().ToString("N").Substring(0, 8);
         public DateTime ConnectedAt { get; } = DateTime.Now;
@@ -97,8 +91,7 @@ namespace YzyfBot
 
         public ClientSession(TcpClient tcp, TcpServer server)
         {
-            _tcp = tcp;
-            _server = server;
+            _tcp = tcp; _server = server;
             _stream = tcp.GetStream();
             RemoteEndPoint = tcp.Client.RemoteEndPoint?.ToString() ?? "unknown";
         }
@@ -107,11 +100,31 @@ namespace YzyfBot
         {
             try
             {
+                // Wait for auth request (first message must be auth)
+                var json = await ReadJsonAsync();
+                if (json == null) return;
+                var req = System.Text.Json.JsonSerializer.Deserialize<Request>(json);
+                if (req == null || req.Type != "auth" || req.Params.ValueKind != System.Text.Json.JsonValueKind.Object)
+                {
+                    SendResponse(new Response { Id = "0", Status = "error", Error = "Authentication required" });
+                    return;
+                }
+                var token = req.Params.GetProperty("token").GetString();
+                if (token != _server.AuthToken)
+                {
+                    SendResponse(new Response { Id = "0", Status = "error", Error = "Invalid token" });
+                    return;
+                }
+                Authenticated = true;
+                SendResponse(new Response { Id = req.Id, Status = "ok", Data = System.Text.Json.JsonSerializer.SerializeToElement(new { authenticated = true }) });
+
                 while (_tcp.Connected && _server.IsRunning)
                 {
-                    var json = await ReadJsonAsync();
+                    json = await ReadJsonAsync();
                     if (json == null) break;
-                    RequestReceived?.Invoke(DeserializeRequest(json));
+                    req = System.Text.Json.JsonSerializer.Deserialize<Request>(json);
+                    if (req == null) continue;
+                    RequestReceived?.Invoke(req);
                 }
             }
             catch { }
@@ -123,11 +136,6 @@ namespace YzyfBot
             }
         }
 
-        private static Request DeserializeRequest(string json)
-        {
-            return System.Text.Json.JsonSerializer.Deserialize<Request>(json);
-        }
-
         private async Task<string> ReadJsonAsync()
         {
             await ReadExactAsync(_header);
@@ -135,7 +143,7 @@ namespace YzyfBot
             if (length <= 0 || length > 10 * 1024 * 1024) return null;
             var buf = new byte[length];
             await ReadExactAsync(buf);
-            return System.Text.Encoding.UTF8.GetString(buf);
+            return Encoding.UTF8.GetString(buf);
         }
 
         private async Task ReadExactAsync(byte[] buf)
@@ -149,20 +157,10 @@ namespace YzyfBot
             }
         }
 
-        public void SendRaw(byte[] data)
-        {
-            try { _stream.Write(data, 0, data.Length); } catch { }
-        }
-
-        public void SendResponse(Response resp)
-        {
-            SendRaw(Protocol.Serialize(resp));
-        }
-
-        public void Dispose()
-        {
-            try { _stream?.Close(); } catch { }
-            try { _tcp?.Close(); } catch { }
-        }
+        public void SendRaw(byte[] data) { try { _stream.Write(data, 0, data.Length); } catch { } }
+        public void SendResponse(Response resp) { SendRaw(Protocol.Serialize(resp)); }
+        public void Dispose() { try { _stream?.Close(); } catch { } try { _tcp?.Close(); } catch { } }
     }
 }
+
+

@@ -49,18 +49,74 @@ namespace YzyfBot.Core.Agent
 
         public async Task<string> ChatAsync(string systemPrompt, string userMessage, List<string> history)
         {
-            if (_mode == "none") return "[AI未配置] 请在设置中配置AI模型（云端API或本地Ollama）";
-
+            if (_mode == "none") return "[AI not configured]";
             try
             {
                 if (_mode == "cloud") return await ChatCloudAsync(systemPrompt, userMessage, history);
                 if (_mode == "ollama") return await ChatOllamaAsync(systemPrompt, userMessage, history);
             }
-            catch (Exception ex)
+            catch (Exception ex) { return "[AI error] " + ex.Message; }
+            return "[unknown mode]";
+        }
+
+        /// <summary>Chat with tools schema. Returns either text or tool_calls JSON.</summary>
+        public async Task<string> ChatWithToolsAsync(List<object> messages, string toolsJson)
+        {
+            if (_mode == "none") return "[AI not configured]";
+            try
             {
-                return "[AI调用失败] " + ex.Message;
+                if (_mode == "cloud") return await ChatCloudWithToolsAsync(messages, toolsJson);
+                if (_mode == "ollama") return await ChatOllamaWithToolsAsync(messages, toolsJson);
             }
-            return "[未知模式]";
+            catch (Exception ex) { return "[AI error] " + ex.Message; }
+            return "[unknown mode]";
+        }
+
+        private async Task<string> ChatCloudWithToolsAsync(List<object> messages, string toolsJson)
+        {
+            var body = new
+            {
+                model = _cloudModel,
+                messages = messages,
+                tools = JsonDocument.Parse(toolsJson),
+                tool_choice = "auto",
+                max_tokens = 1024,
+                temperature = 0.7
+            };
+            var json = JsonSerializer.Serialize(body);
+            var content = new StringContent(json, Encoding.UTF8, "application/json");
+            var req = new HttpRequestMessage(HttpMethod.Post, _apiEndpoint) { Content = content };
+            req.Headers.Add("Authorization", "Bearer " + _apiKey);
+            var resp = await _http.SendAsync(req);
+            var respJson = await resp.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(respJson);
+            var msg = doc.RootElement.GetProperty("choices")[0].GetProperty("message");
+            // If tool_calls present, return raw JSON for AgentLoop to parse
+            if (msg.TryGetProperty("tool_calls", out var toolCalls))
+                return "tool_call:" + toolCalls.GetRawText();
+            return msg.GetProperty("content").GetString() ?? "";
+        }
+
+        private async Task<string> ChatOllamaWithToolsAsync(List<object> messages, string toolsJson)
+        {
+            var sb = new StringBuilder();
+            foreach (var m in messages) sb.AppendLine(JsonSerializer.Serialize(m));
+            sb.AppendLine("Available tools:\n" + toolsJson);
+            sb.AppendLine("If you need to use a tool, respond with 'tool_call:{...}' JSON. Otherwise respond with your answer.");
+
+            var body = new
+            {
+                model = _ollamaModel,
+                prompt = sb.ToString(),
+                stream = false,
+                options = new { temperature = 0.7 }
+            };
+            var json = JsonSerializer.Serialize(body);
+            var content = new StringContent(json, Encoding.UTF8, "application/json");
+            var resp = await _http.PostAsync(_ollamaEndpoint, content);
+            var respJson = await resp.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(respJson);
+            return doc.RootElement.GetProperty("response").GetString() ?? "";
         }
 
         private async Task<string> ChatCloudAsync(string systemPrompt, string userMessage, List<string> history)

@@ -10,7 +10,7 @@ using System.Text.Json;
 
 namespace YzyfBot.Core.Agent
 {
-    /// <summary>内嵌HTTP服务器：Web管理界面</summary>
+    /// <summary>鍐呭祵HTTP鏈嶅姟鍣細Web绠＄悊鐣岄潰</summary>
     public class HttpServer : IDisposable
     {
         private HttpListener _listener;
@@ -28,9 +28,12 @@ namespace YzyfBot.Core.Agent
             _exec = exec;
         }
 
+        public string AuthToken { get; private set; } = "";
+
         public void Start(int port)
         {
             Port = port;
+            var buf = new byte[24]; new System.Security.Cryptography.RNGCryptoServiceProvider().GetBytes(buf); AuthToken = Convert.ToBase64String(buf);
             _cts = new CancellationTokenSource();
             IsRunning = true;
             _ = Task.Run(() => ListenLoop(_cts.Token));
@@ -64,6 +67,19 @@ namespace YzyfBot.Core.Agent
         {
             try
             {
+                // Token auth check
+                var authHeader = ctx.Request.Headers["Authorization"];
+                if (string.IsNullOrEmpty(authHeader) || authHeader != "Bearer " + AuthToken)
+                {
+                    ctx.Response.StatusCode = 401;
+                    ctx.Response.ContentType = "application/json";
+                    var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { error = "Unauthorized" }));
+                    ctx.Response.ContentLength64 = bytes.Length;
+                    ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
+                    ctx.Response.OutputStream.Close();
+                    return;
+                }
+
                 var url = ctx.Request.Url.LocalPath;
                 var method = ctx.Request.HttpMethod;
 
@@ -97,10 +113,10 @@ namespace YzyfBot.Core.Agent
                     ctx.Response.StatusCode = 404;
                 }
 
-                var bytes = Encoding.UTF8.GetBytes(response);
+                var respBytes = Encoding.UTF8.GetBytes(response);
                 ctx.Response.ContentType = contentType + "; charset=utf-8";
-                ctx.Response.ContentLength64 = bytes.Length;
-                ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
+                ctx.Response.ContentLength64 = respBytes.Length;
+                ctx.Response.OutputStream.Write(respBytes, 0, respBytes.Length);
                 ctx.Response.OutputStream.Close();
             }
             catch (Exception ex)
@@ -136,21 +152,21 @@ namespace YzyfBot.Core.Agent
             sb.AppendLine("table{width:100%;border-collapse:collapse}");
             sb.AppendLine("th,td{padding:8px;text-align:left;border-bottom:1px solid #2a3138}");
             sb.AppendLine("</style></head><body>");
-            sb.AppendLine("<div class='sidebar'><h2>YZYF Bot</h2><a href='#' onclick='loadTasks()'>任务管理</a><a href='#' onclick='loadMemory()'>对话记忆</a><a href='#' onclick='loadSystem()'>系统状态</a></div>");
+            sb.AppendLine("<div class='sidebar'><h2>YZYF Bot</h2><a href='#' onclick='loadTasks()'>浠诲姟绠＄悊</a><a href='#' onclick='loadMemory()'>瀵硅瘽璁板繂</a><a href='#' onclick='loadSystem()'>绯荤粺鐘舵€?/a></div>");
             sb.AppendLine("<div class='main'>");
-            sb.AppendLine("<div class='card'><h2>任务管理 <button class='btn' onclick='addTask()'>新建任务</button></h2><div id='tasks'></div></div>");
-            sb.AppendLine("<div class='card'><h2>对话 <input id='chatInput' placeholder='输入消息...' style='width:60%'><button class='btn' onclick='sendChat()'>发送</button></h2><div id='chatLog' style='height:200px;overflow-y:auto;border:1px solid #2a3138;padding:8px;margin-top:8px'></div></div>");
-            sb.AppendLine("<div class='card'><h2>系统状态</h2><div id='sysInfo'>加载中...</div></div>");
-            sb.AppendLine("<div class='card'><h2>偏好设置</h2><div id='prefs'></div></div>");
+            sb.AppendLine("<div class='card'><h2>浠诲姟绠＄悊 <button class='btn' onclick='addTask()'>鏂板缓浠诲姟</button></h2><div id='tasks'></div></div>");
+            sb.AppendLine("<div class='card'><h2>瀵硅瘽 <input id='chatInput' placeholder='杈撳叆娑堟伅...' style='width:60%'><button class='btn' onclick='sendChat()'>鍙戦€?/button></h2><div id='chatLog' style='height:200px;overflow-y:auto;border:1px solid #2a3138;padding:8px;margin-top:8px'></div></div>");
+            sb.AppendLine("<div class='card'><h2>绯荤粺鐘舵€?/h2><div id='sysInfo'>鍔犺浇涓?..</div></div>");
+            sb.AppendLine("<div class='card'><h2>鍋忓ソ璁剧疆</h2><div id='prefs'></div></div>");
             sb.AppendLine("</div>");
             sb.AppendLine("<script>");
-            sb.AppendLine("function loadTasks(){fetch('/api/tasks').then(r=>r.json()).then(d=>{var h='<table><tr><th>名称</th><th>调度</th><th>状态</th><th>操作</th></tr>';d.forEach(function(t){h+='<tr><td>'+t.name+'</td><td>'+t.schedule+'</td><td>'+t.status+'</td><td><button onclick='delTask(\"'+t.id+'\\')'>删除</button></td></tr>'});h+='</table>';document.getElementById('tasks').innerHTML=h})}");
-            sb.AppendLine("function addTask(){var name=prompt('任务名称'),schedule=prompt('调度'),cmd=prompt('命令'),lang=prompt('语言','cmd');if(!name)return;fetch('/api/tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,schedule:schedule,command:cmd,language:lang})}).then(loadTasks)}");
+            sb.AppendLine("function loadTasks(){fetch('/api/tasks').then(r=>r.json()).then(d=>{var h='<table><tr><th>鍚嶇О</th><th>璋冨害</th><th>鐘舵€?/th><th>鎿嶄綔</th></tr>';d.forEach(function(t){h+='<tr><td>'+t.name+'</td><td>'+t.schedule+'</td><td>'+t.status+'</td><td><button onclick='delTask(\"'+t.id+'\\')'>鍒犻櫎</button></td></tr>'});h+='</table>';document.getElementById('tasks').innerHTML=h})}");
+            sb.AppendLine("function addTask(){var name=prompt('浠诲姟鍚嶇О'),schedule=prompt('璋冨害'),cmd=prompt('鍛戒护'),lang=prompt('璇█','cmd');if(!name)return;fetch('/api/tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,schedule:schedule,command:cmd,language:lang})}).then(loadTasks)}");
             sb.AppendLine("function delTask(id){fetch('/api/tasks/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})}).then(loadTasks)}");
-            sb.AppendLine("function loadMemory(){fetch('/api/memory?limit=20').then(r=>r.json()).then(d=>{var h='';d.forEach(function(m){h+='<div style=\"margin:4px 0\"><b>记忆:</b> '+m.content+'</div>'});document.getElementById('chatLog').innerHTML=h}).catch(function(){})}");
-            sb.AppendLine("function loadSystem(){fetch('/api/system').then(r=>r.json()).then(d=>{document.getElementById('sysInfo').innerHTML='OS: '+d.os+'<br>CPU: '+d.cpu+'<br>内存: '+d.totalMemory+'<br>运行: '+d.uptime})}");
+            sb.AppendLine("function loadMemory(){fetch('/api/memory?limit=20').then(r=>r.json()).then(d=>{var h='';d.forEach(function(m){h+='<div style=\"margin:4px 0\"><b>璁板繂:</b> '+m.content+'</div>'});document.getElementById('chatLog').innerHTML=h}).catch(function(){})}");
+            sb.AppendLine("function loadSystem(){fetch('/api/system').then(r=>r.json()).then(d=>{document.getElementById('sysInfo').innerHTML='OS: '+d.os+'<br>CPU: '+d.cpu+'<br>鍐呭瓨: '+d.totalMemory+'<br>杩愯: '+d.uptime})}");
             sb.AppendLine("function getPrefs(){fetch('/api/preferences').then(r=>r.json()).then(d=>{var h='';for(var k in d){h+='<div style=\"margin:4px 0\"><b>'+k+':</b> '+d[k]+'</div>'}document.getElementById('prefs').innerHTML=h})}");
-            sb.AppendLine("function sendChat(){var input=document.getElementById('chatInput'),msg=input.value;if(!msg)return;input.value='';fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:msg})}).then(r=>r.json()).then(d=>{document.getElementById('chatLog').innerHTML+='<div style=\"margin:4px 0\"><b>你:</b> '+msg+'</div><div style=\"margin:4px 0;color:#50c878\"><b>AI:</b> '+d.reply+'</div>';document.getElementById('chatLog').scrollTop=999999})}");
+            sb.AppendLine("function sendChat(){var input=document.getElementById('chatInput'),msg=input.value;if(!msg)return;input.value='';fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:msg})}).then(r=>r.json()).then(d=>{document.getElementById('chatLog').innerHTML+='<div style=\"margin:4px 0\"><b>浣?</b> '+msg+'</div><div style=\"margin:4px 0;color:#50c878\"><b>AI:</b> '+d.reply+'</div>';document.getElementById('chatLog').scrollTop=999999})}");
             sb.AppendLine("loadTasks();loadSystem();getPrefs();");
             sb.AppendLine("</script></body></html>");
             return sb.ToString();
@@ -208,7 +224,7 @@ namespace YzyfBot.Core.Agent
             var body = JsonSerializer.Deserialize<Dictionary<string, string>>(reader.ReadToEnd());
             if (body == null) return JsonSerializer.Serialize(new { error = "invalid body" });
 
-            var sysPrompt = _memory.GetPreference("system_prompt", "你是YZYF Bot，一个远程设备管理智能体。");
+            var sysPrompt = _memory.GetPreference("system_prompt", "You are YZYF Bot.");
             var history = _memory.GetRecentMemories(10, null);
             var reply = await _ai.ChatAsync(sysPrompt, body["message"] ?? "", history);
             _memory.AddMemory("user", body["message"] ?? "", null);
@@ -260,3 +276,5 @@ namespace YzyfBot.Core.Agent
         }
     }
 }
+
+

@@ -23,5 +23,11 @@ namespace YzyfBot
         public static ApprovalManager Approval { get; set; }
         public static CommandExecutor Executor { get; set; }
         public static HttpServer WebServer { get; set; }
+        public static FileManager FileMgr { get; set; }
+        public static SystemManager SysMgr { get; set; }
+        public static AgentLoop Agent { get; set; }
+        public static UnifiedMemory UnifiedMem { get; set; }
+        public static InputModule Input { get; set; }
+        public static TaskRunner TaskRunner { get; set; }
     }
 }

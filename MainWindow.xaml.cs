@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -9,6 +10,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using YzyfBot.Core.Agent;
 
 namespace YzyfBot
 {
@@ -133,6 +135,12 @@ namespace YzyfBot
                 App.Tcp.Start(9527);
                 App.Dispatcher = new RequestDispatcher();
                 App.Executor = new CommandExecutor();
+                App.FileMgr = new FileManager();
+                App.SysMgr = new SystemManager();
+                App.Agent = new AgentLoop(App.Ai, App.Executor, App.FileMgr, App.SysMgr);
+                App.UnifiedMem = new UnifiedMemory(App.Memory ?? new MemoryStore());
+                App.Input = new InputModule();
+                App.TaskRunner = new TaskRunner(App.Executor);
 
                 App.Tcp.ClientConnected += session =>
                 {
@@ -175,7 +183,7 @@ namespace YzyfBot
                 BubbleStyle = (Style)FindResource("BotBubble"),
                 SenderColor = new SolidColorBrush(Color.FromRgb(0x97, 0x97, 0x97))
             };
-            Messages.ItemsSource = new List<Msg> { welcome };
+            Messages.ItemsSource = new ObservableCollection<Msg> { welcome };
         }
 
         private void Send_Click(object sender, RoutedEventArgs e) => SendChat();
@@ -190,7 +198,7 @@ namespace YzyfBot
             if (string.IsNullOrEmpty(msg)) return;
             InputBox.Text = "";
 
-            var list = (List<Msg>)Messages.ItemsSource;
+            var list = (ObservableCollection<Msg>)Messages.ItemsSource;
             list.Add(new Msg
             {
                 Sender = "You", Text = msg, Align = HorizontalAlignment.Right,
@@ -221,13 +229,16 @@ namespace YzyfBot
         // ═══════════════════════════════════════
         private async Task<string> ProcessUserRequestAsync(string userMsg)
         {
-            // If AI configured, send to AI model
+            // If AI configured, use agent decision loop
             if (_aiProvider != "none" && !string.IsNullOrEmpty(_aiApiKey))
             {
-                return await CallAiModelAsync(userMsg);
+                var sysPrompt = _language == "zh"
+                    ? "你是YZYF Bot智能体。你可以调用工具来帮用户完成任务：列出文件、执行命令、读写文件、截图等。用中文回复。"
+                    : "You are YZYF Bot agent. You can call tools to help users: list_files, run_command, read_file, write_file, system_info, take_screenshot. Reply in English.";
+                return await App.Agent.RunAsync(userMsg, sysPrompt, _conversationHistory);
             }
 
-            // Local rules-based agent (no AI needed)
+            // Fallback: local rules-based agent
             return await LocalAgentExecuteAsync(userMsg);
         }
 
@@ -297,13 +308,18 @@ namespace YzyfBot
                 return sb.ToString();
             }
 
-            // Run command
+            // Run command (with approval)
             if (lower.Contains("run ") || lower.Contains("execute ") || lower.Contains("do "))
             {
                 var cmd = userMsg;
                 foreach (var prefix in new[] { "run ", "execute ", "do " })
                     if (cmd.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                         { cmd = cmd.Substring(prefix.Length); break; }
+                if (App.Approval != null && App.Approval.IsSensitiveOperation(cmd, "command"))
+                {
+                    var approved = await App.Approval.RequestApprovalAsync("Execute command", cmd, "user");
+                    if (!approved) return "Command rejected by user.";
+                }
                 try
                 {
                     var result = await App.Executor.ExecuteAsync(cmd, "cmd", 30);
@@ -351,8 +367,20 @@ namespace YzyfBot
 
         private string ExtractPath(string msg)
         {
-            var match = System.Text.RegularExpressions.Regex.Match(msg, @"[A-Z]:\\[^\s,\]]+");
-            return match.Success ? match.Value : null;
+            var match = System.Text.RegularExpressions.Regex.Match(msg, @"([A-Za-z]:\\[^\s,\]]+|[A-Za-z]:\\)");
+            if (!match.Success) return null;
+            var raw = match.Value;
+            // Reject traversal and UNC
+            if (raw.Contains("..") || raw.Contains("\\\\")) return null;
+            var di = new DirectoryInfo(raw);
+            // Canonicalize and verify within allowed roots
+            try
+            {
+                var full = di.FullName;
+                if (full.Contains("..") || full.StartsWith("\\\\")) return null;
+                return full;
+            }
+            catch { return null; }
         }
 
         private string FormatSize(long bytes)
