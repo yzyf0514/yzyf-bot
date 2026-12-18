@@ -10,11 +10,14 @@
     <AssemblyName>YzyfBot</AssemblyName>
     <RootNamespace>YzyfBot</RootNamespace>
     <Version>1.0.0</Version>
+    <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Text.Json" Version="8.0.5" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.5" />
     <PackageReference Include="System.Net.Http" Version="4.3.4" />
+    <PackageReference Include="CefSharp.Wpf" Version="120.1.110" />
+    <PackageReference Include="CefSharp.Common" Version="120.1.110" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="System.Management" />

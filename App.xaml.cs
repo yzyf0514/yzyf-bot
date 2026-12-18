@@ -29,5 +29,6 @@ namespace YzyfBot
         public static UnifiedMemory UnifiedMem { get; set; }
         public static InputModule Input { get; set; }
         public static TaskRunner TaskRunner { get; set; }
+        public static YzyfBot.Core.Agent.Browser.CefSharpBrowser CefBrowser { get; set; }
     }
 }
